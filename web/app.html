@@ -120,8 +120,10 @@ const MODELS = {
   bt: { name: 'G8+ Bluetooth', sub: 'G8+ Bluetooth · beta', lib: bt, texts: MOD_TEXTS, stockName: 'g8-bluetooth-firmware-2.20.zip',
     sliders: [1, 2],  // Input speed, Stick smoothing: 3-step Slow..Fast like the TUI meter
     // Stock = default. Every other preset: independent back buttons + screenshot = Android Back.
-    presets: [['Stock', [0, 0, 0, 0, 0]], ['Faster', [1, 1, 1, 1, 0]],  // untested mix (page shows the banner)
-      ['Fastest', [1, 2, 2, 1, 0]]],  // = 7.93 (mods 0x1F + screenshot = Android Back, tested)
+    presets: [['Stock', [0, 0, 0, 0, 0, 0, 0, 0]], ['Faster', [1, 1, 1, 1, 0, 0, 0, 0]],  // untested mix (page shows the banner)
+      ['Fastest', [1, 2, 2, 1, 0, 0, 0, 0]],  // = 7.93 (mods 0x1F + screenshot = Android Back, tested)
+      // = 7.51544, tested on one controller: Light smoothing (filter 1 also runs in DS4 mode) + leave sniff + DS4 start / Home + X
+      ['DS4 / iPhone', [0, 0, 1, 0, 0, 1, 1, 0]]],
     rescue: 'If an update stops halfway: G-Touch (hold screenshot + Start ~1 s), then update with the official phone app.' },
   mfi: { name: 'G8+ MFi (wired)', sub: 'G8+ MFi (wired, USB) · beta', lib: mfi, texts: MFI_TEXTS, stockName: mfi.STOCK_NAME,
     sliders: [2],  // Stick smoothing
@@ -309,6 +311,12 @@ async function rebuild() {
         `<p class="banner">This combination has not been tested on a controller (each mod was tested, not this mix). Every build is checked ` +
         'here (checksums, read-back) but that is not a hardware test.</p>') +
       (isBT && mask & bt.FIXEDMAC ? '<p class="bad">Fixed Bluetooth address is EXPERIMENTAL and has never been tested on a controller.</p>' : '') +
+      (isBT && mask & bt.NOSNIFF ? '<p class="bad">' + (mask & bt.NOSNIFF2 ? 'Refuse sniff (DS4 mode) is EXPERIMENTAL and gave no gain when measured.'
+        : 'Leave sniff (DS4 mode) is EXPERIMENTAL and was tested on one controller only.') +
+        ' Testing it is entirely at your own risk. Flash it in Android mode (green) as usual, then use DS4 mode (blue).</p>' : '') +
+      (isBT && mask & bt.DS4START ? '<p class="bad">DS4 start mode is EXPERIMENTAL and was tested on one controller only; testing it is entirely at your own risk.' +
+        ' After flashing, Home alone starts DS4 mode (blue): for the next update use Home + A (Android, green).</p>' : '') +
+      (isBT && mask & bt.DS4M ? '<p class="bad">M = touchpad (DS4 mode) is EXPERIMENTAL and has never been tested on a controller.</p>' : '') +
       (isBT && mask & SHOTKEY ? `<p class="note">Screenshot key: ${esc(shot[2])}. The controller does not report which key it sends.</p>` : '');
   } catch (e) { if (my === gen) $('buildinfo').innerHTML = `<p class="bad">Build failed: ${esc(e.message)}</p>`; }
   refresh();

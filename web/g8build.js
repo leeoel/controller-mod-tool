@@ -12,11 +12,14 @@ const RAM_COPY = [0x51830, 0x51830 + 0x5FA4];
 
 export const MARKER_OFFSET = 0x2C124;
 const MARKER_STOCK = 0x3B, MARKER_717 = 0x3A, MARKER_BASE = 0x20, MARKER_BASE2 = 0x40, MARKER_SHOT = 0x60, MARKER_BACK = 0x80, MARKER_SHARE = 0xA0;
-export const PADDLES = 1, RATE58 = 2, RATE115 = 4, STICKRAW = 8, STICKRAW2 = 16, SHOTKEY = 32, SHOTBACK = 64, SHOTSHARE = 128, FIXEDMAC = 256;
+export const PADDLES = 1, RATE58 = 2, RATE115 = 4, STICKRAW = 8, STICKRAW2 = 16, SHOTKEY = 32, SHOTBACK = 64, SHOTSHARE = 128, FIXEDMAC = 256, NOSNIFF = 512, DS4START = 1024, DS4M = 2048, NOSNIFF2 = 4096;
+// Mods marked in the hat phys max high byte (= g8tui.HIGH_BITS); its base is 0x01, or 0x02 with FIXEDMAC.
+const HIGH_BITS = [[NOSNIFF, 0x04], [DS4START, 0x08], [DS4M, 0x10], [NOSNIFF2, 0x20]];
 export const EDITS = {
   [PADDLES]: ['edits_7.1_paddles.txt'], [RATE58]: ['edits_interval.txt', 'edits_accept.txt'], [RATE115]: ['edits_gate2.txt'],
   [STICKRAW]: ['edits_stick_raw.txt'], [STICKRAW2]: ['edits_stick_raw2.txt'], [SHOTKEY]: ['edits_kbshot.txt'],
   [SHOTBACK]: ['edits_shotback.txt'], [SHOTSHARE]: ['edits_shotshare.txt'], [FIXEDMAC]: ['edits_fixedmac.txt'],
+  [NOSNIFF]: ['edits_nosniff.txt'], [NOSNIFF2]: ['edits_nosniff2.txt'], [DS4START]: ['edits_ds4start.txt'], [DS4M]: ['edits_ds4m.txt'],
 };
 // Same table as g8tui.TESTED: masks whose code is byte-identical to a build tested on hardware.
 export const TESTED = {
@@ -24,6 +27,7 @@ export const TESTED = {
   [PADDLES | RATE58 | RATE115 | STICKRAW]: 'mods 0xF (2026-11-22)', [PADDLES | RATE58 | RATE115 | STICKRAW | STICKRAW2]: 'mods 0x1F (2026-11-22)',
   [PADDLES | RATE58 | RATE115 | STICKRAW | STICKRAW2 | SHOTBACK]: '7.93 (screenshot = Android Back, 2026-11-22)',
   [PADDLES | RATE58 | RATE115 | STICKRAW | STICKRAW2 | SHOTSHARE]: '7.94 (screenshot = Share, 2026-11-22)',
+  [STICKRAW | NOSNIFF | DS4START]: '7.51544 (DS4 / iPhone, 2026-12-05, one controller)',
 };
 // (title, [ [mask bits, label, note] ]); level 0 = stock. Texts follow g8tui.FEATURES.
 export const FEATURES = [
@@ -53,6 +57,27 @@ export const FEATURES = [
     [0, 'Stock', 'a new address every time you pair (old pairings stop working: remove and pair again)'],
     [FIXEDMAC, 'Fixed (EXPERIMENTAL, UNTESTED)', 'keeps the same address when you pair again, so the phone\'s entry stays valid. ' +
       'Not tested on a controller; the controller may still accept only the device paired last'],
+  ]],
+  ['Classic Bluetooth sniff, DS4 mode (experimental)', [
+    [0, 'Stock', 'DS4 mode (blue) and other classic modes accept the phone\'s sniff mode below 19.4 ms: one input report per sniff interval'],
+    [NOSNIFF, 'Leave sniff (EXPERIMENTAL, tested on one controller)', 'the controller leaves sniff mode whenever the phone starts it ' +
+      '(not in modes 3/9), so reports go out at every poll. Aimed at DS4 mode on an iPhone. Tested on one controller (iPhone, Mac): ' +
+      'works, felt faster; the host still starts sniff again. Uses more battery in DS4 mode. No effect in Android mode (green)'],
+    [NOSNIFF | NOSNIFF2, 'Refuse sniff (EXPERIMENTAL, NO GAIN MEASURED)', 'meant to keep DS4 mode out of sniff for good. Measured on a Mac: the ' +
+      'controller still accepts the host\'s 15 ms sniff and then stays in it, so it is no better than stock (and Leave sniff no longer works). ' +
+      'Kept for testing only'],
+  ]],
+  ['Start mode and Home + X (experimental)', [
+    [0, 'Stock', 'Home alone reconnects the last phone in its mode; Home + B = DS4 (blue), Home + X = mode 9'],
+    [DS4START, 'DS4 (EXPERIMENTAL, tested on one controller)', 'Home alone starts DS4 mode (blue) and reconnects the phone paired ' +
+      'in it; Home + X = DS4, Home + B = mode 9 (X and B swapped, at power-on and while on). Home + A (Android, green) and Home + Y ' +
+      '(Switch) unchanged. Tested on one controller: starts, pairs and reconnects in DS4 mode on an iPhone'],
+  ]],
+  ['M button, DS4 mode (experimental, untested)', [
+    [0, 'Stock', 'only for combos (turbo, swap, calibration); DS4 mode does not report it. \'+\' = Options, \'-\' = Share, ' +
+      'Capture = touchpad click'],
+    [DS4M, 'Touchpad click (EXPERIMENTAL, UNTESTED)', 'in DS4 mode (blue) M also presses the touchpad, like Capture; M combos ' +
+      'press it too while M is held. Not tested on a controller'],
   ]],
 ];
 export const SHOT_FEATURE = 3, SHOT_CUSTOM = 5;
@@ -213,7 +238,8 @@ export async function build(stockEnc, mask, texts, { marker = markerOf(mask), sh
   }
   if (marker !== null) {
     edits.push([MARKER_OFFSET, Uint8Array.of(marker)]);
-    if (mask & FIXEDMAC) edits.push([MARKER_OFFSET + 1, Uint8Array.of(2)]);
+    const high = HIGH_BITS.reduce((h, [bit, v]) => mask & bit ? h | v : h, mask & FIXEDMAC ? 0x02 : 0x01);  // = g8tui.build_bytes
+    if (high !== 0x01) edits.push([MARKER_OFFSET + 1, Uint8Array.of(high)]);
     edits = sortEdits(edits);
   }
   const plain = crypt(stockEnc);
@@ -233,19 +259,19 @@ export async function describe(enc) {
   const plain = crypt(enc);
   if (!check(plain)) return { valid: false, desc: 'not a valid G8+ Bluetooth firmware (layout or checksums don\'t match)', mask: null };
   const h = plain.subarray(MARKER_OFFSET - 3, MARKER_OFFSET + 4);
-  if (!(h[0] === 0x35 && h[1] === 0x00 && h[2] === 0x46 && (h[4] === 1 || h[4] === 2) && h[5] === 0x65 && h[6] === 0x14))
+  if (!(h[0] === 0x35 && h[1] === 0x00 && h[2] === 0x46 && [1, 2].includes(h[4] & 0x03) && h[4] < 0x40 && h[5] === 0x65 && h[6] === 0x14))
     return { valid: false, desc: `not a G8+ Bluetooth firmware based on ${BASE} (Report Map not where expected)`, mask: null };
   return { valid: true, ...maskFromMarker(h[3], h[4]) };
 }
 
 export function maskFromMarker(b, high) {
-  const fixed = high === 2 ? FIXEDMAC : 0;
+  const fixed = HIGH_BITS.reduce((m, [bit, v]) => high & v ? m | bit : m, (high & 0x03) === 2 ? FIXEDMAC : 0);  // hat phys max high byte
   if (b === MARKER_STOCK && !fixed) return { mask: null, desc: `Stock ${BASE} (or an early test build without a marker)` };
   if (b === MARKER_717 && !fixed) return { mask: PADDLES | RATE58 | RATE115, desc: `Modified firmware (${BASE} + mods)` };
   const hi = b & 0xF0, top = b & 0xE0;
   const mask = fixed | (hi === MARKER_BASE ? b & 0x0F : hi === (MARKER_BASE2 | 0x10) ? b & 0x1F : top === MARKER_SHOT ? SHOTKEY | b & 0x1F
     : top === MARKER_BACK ? SHOTBACK | b & 0x1F : top === MARKER_SHARE ? SHOTSHARE | b & 0x1F : 0);
-  if (mask && mask === (maskOf(levelsOf(mask)) | (mask & FIXEDMAC))) return { mask, desc: `Modified firmware (${BASE} + mods)` };
+  if (mask && mask === (maskOf(levelsOf(mask)) | (mask & (FIXEDMAC | NOSNIFF | NOSNIFF2 | DS4START | DS4M)))) return { mask, desc: `Modified firmware (${BASE} + mods)` };
   return { mask: null, desc: `Unknown firmware (marker 0x${b.toString(16).padStart(2, '0')}, newer than this tool?)` };
 }
 

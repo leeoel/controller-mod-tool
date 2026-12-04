@@ -1,0 +1,14 @@
+# EXPERIMENTAL: keep the classic Bluetooth link out of sniff mode (DS4 mode = blue light, as used with an iPhone; and
+# the other classic modes except 3 and 9). Untested on hardware.
+# Classic modes (b[0x42E0] = gamepad mode; 1 = DS4: 0x1E11726 builds its 0x11 report with 0x1E110E0 + CRC32 0x1E00B4A)
+# send one input report each time the phone polls the link (0x1E3CE7C, one report in flight), so the report rate is
+# the phone's poll rate. In sniff mode the phone polls only once per sniff interval.
+# The host enables every link policy (0x1E10CC6: Write_Link_Policy_Settings = 0x0F), so the phone may start sniff; the
+# firmware never asks for it (no Sniff_Mode in its HCI command table at 0x22C38). HCI Mode Change handler
+# (0x1E106C6, log "HCI_EVENT_MODE_CHANGE_EVENT"): if status 0, new mode = sniff (2), interval low byte b[r9+4] >= 31
+# slots (19.4 ms) and the gamepad mode is not 3 or 9, it sends HCI Exit_Sniff_Mode (cmd 0x0804 at 0x22C80). Shorter
+# intervals are accepted, so a phone that picks e.g. 11.25-18.75 ms keeps the controller at that rate.
+# 0x1E10704 "if (r0 < 31) goto 0x1E10C40" -> "if (r0 < 2) goto ...": leave sniff for any interval (2 slots is the
+# smallest legal one). Modes 3 and 9 still stay in sniff, as in stock. Only the low byte of the interval is read (as
+# in stock), so intervals that are a multiple of 256 slots (160 ms and up) are still kept.
+10706:0200   # was 1f 00 (blt.ri.l immediate 31 -> 2)

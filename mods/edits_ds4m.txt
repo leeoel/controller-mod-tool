@@ -1,0 +1,11 @@
+# EXPERIMENTAL: M button = touchpad click in DS4 mode (blue), as the Capture button already is (G8+ BT 2.20). Untested.
+# DS4 report builder 0x1E035B8 reads the key copy C = b[0x6B00+612..615] (K copied at 0x1E15FDA): byte 5 Share <- C1
+# bit0 ('-'), Options <- C1 bit1 ('+'); byte 6 PS <- C1 bit4 (Home), touchpad click <- C1 bit5 (Capture); C1 bit5 also
+# drives the simulated finger on the touchpad (0x1E03758). M = K3 bit2 (Capture + M = gyro calibration at 0x1E141D2,
+# '-' + '+' + M = clear all at 0x1E13FA0); stock DS4 mode does not report M.
+# 0x1E035D2..0x1E0362F rewritten: the 4-byte stick copy loop (through the stack) becomes 4 loads + 4 stores, which
+# frees room to add, after 'r10 = b[r6+1]' (C1): r7 = b[r6+3] & 4; r10 |= r7 << 3 (M -> bit 5). r7 is free there
+# (next written at 0x1E03636). The call to 0x1E034EE (hat lookup, uses only r0/r1) moves up 22 bytes; r2 (0x42E0) and
+# r3 (0x42E0+929) hold the same values as stock after it. 4 bytes of nop at the end.
+# M combos (turbo, A/B swap, hair trigger, vibration) also press the touchpad while M is held.
+35d2:c2ffe042000003e1a12350ee2e0250ee2f1250ee204350ee2153b840b941bc42bd43bfea7bff06e1649254ee601014a664e18040401914a365e14040501964e12040041950ee61a050ee637067e1047077a390e1a0a70000000000000000

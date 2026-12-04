@@ -5,3 +5,5 @@ firmware/
 # Personal controller names
 known_controllers.json
 __pycache__/
+# Output of tools/hidrate.py
+hidrate_rows.txt

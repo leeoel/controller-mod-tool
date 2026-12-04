@@ -1,0 +1,17 @@
+# EXPERIMENTAL: refuse classic sniff mode in DS4 mode (blue) and mode 4. Use together with edits_nosniff.txt.
+# Measured on a Mac (DS4 mode, edits_nosniff.txt only): the host puts the link in sniff (interval 24 slots = 15 ms)
+# about every 130 ms and the controller leaves it again; each round trip leaves a 30-140 ms gap between input
+# reports (macOS log: HCI ModeChange sniff/active ~7 times a second). Outside those gaps the Mac polls every 1.25 ms.
+# Init sequence 0x1E0AF68: HCI Write_Default_Link_Policy_Settings (0x080F, table entry 0x22C90) with r1 = 5 (role
+# switch + sniff). Connection Complete (0x1E103EA): modes 1 (DS4) and 4 keep this default; every other classic mode
+# writes its own per-connection policy 0x0F at 0x1E10CC6 (Write_Link_Policy_Settings), so Switch mode (3) and mode 9
+# keep sniff as in stock. BLE (Android mode, green) does not use link policies.
+# r1 = 5 -> r1 = 1 (role switch only): the link manager should then reject the host's sniff requests, so the link
+# stays active. If it does not, edits_nosniff.txt still leaves sniff as before.
+# MEASURED 2026-12-05 on a Mac (DS4 mode, with edits_nosniff.txt): does NOT work. The link manager still accepted the
+# host's sniff (ModeChange sniff 24 slots at connect) and the controller then stayed in sniff for good (no more
+# ModeChange events), so edits_nosniff.txt no longer took effect. Report gaps were unchanged (343 reports/s, p99
+# 35 ms, ~10 gaps >20 ms a second); expected wait for the next report ~10 ms vs ~9 ms with edits_nosniff.txt alone.
+# macOS logs 'applyHIDSniffIntervalGameControllers ... shifting to 15.00 ms': Apple puts game controllers in 15 ms
+# sniff on purpose.
+af6d:21   # 0x1E0AF6C li r1, 5 (41 25) -> li r1, 1 (41 21)

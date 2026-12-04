@@ -68,9 +68,14 @@ REPO = "jun182/controller-mod-tool"  # GitHub; releases are tagged v<VERSION>
 MARKER_OFFSET = 0x2C124
 MARKER_STOCK, MARKER_717, MARKER_BASE, MARKER_BASE2, MARKER_SHOT, MARKER_BACK, MARKER_SHARE = 0x3B, 0x3A, 0x20, 0x40, 0x60, 0x80, 0xA0
 IMAGE_SIZE = 393908            # every G8+ BT image built on 2.20 (stock and ours) has exactly this size
-HAT_ITEM = re.compile(rb"\x35\x00\x46(.)([\x01\x02])\x65\x14", re.S)  # hat: phys min 0, phys max 0x01xx (0x02xx = fixed-address build), unit
+MARKER_HIGH = bytes(b | f for b in (1, 2) for f in range(0, 0x40, 4))  # hat phys max high byte: 0x01 / 0x02 (fixed
+# address) | 0x04 no-sniff | 0x08 DS4 start | 0x10 M = touchpad | 0x20 refuse sniff
+HAT_ITEM = re.compile(rb"\x35\x00\x46(.)([" + re.escape(MARKER_HIGH) + rb"])\x65\x14", re.S)  # hat: phys min 0,
+# phys max (marker, high byte above), unit
 
-PADDLES, RATE58, RATE115, STICKRAW, STICKRAW2, SHOTKEY, SHOTBACK, SHOTSHARE, FIXEDMAC = 1, 2, 4, 8, 16, 32, 64, 128, 256
+PADDLES, RATE58, RATE115, STICKRAW, STICKRAW2, SHOTKEY, SHOTBACK, SHOTSHARE, FIXEDMAC, NOSNIFF, DS4START, DS4M, NOSNIFF2 = (
+    1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096)
+HIGH_BITS = ((NOSNIFF, 0x04), (DS4START, 0x08), (DS4M, 0x10), (NOSNIFF2, 0x20))  # mods marked in the hat phys max high byte
 MODS_DIRS = [TOOLS / "mods", CR / "v7.17"]  # (tools/mods also exists in the private repo, for newer mods)  # public layout: mods/ next to the app; private repo: claude-re/v7.17
 MAX_FILE = 4_000_000  # bytes; firmware files are ~0.4 MB, anything much bigger is not one
 EDITS = {  # mask bit -> edit files (offset:hex lines), the same files the tested builds were made from
@@ -83,13 +88,18 @@ EDITS = {  # mask bit -> edit files (offset:hex lines), the same files the teste
     SHOTBACK: ["edits_shotback.txt"],
     SHOTSHARE: ["edits_shotshare.txt"],
     FIXEDMAC: ["edits_fixedmac.txt"],
+    NOSNIFF: ["edits_nosniff.txt"],
+    NOSNIFF2: ["edits_nosniff2.txt"],
+    DS4START: ["edits_ds4start.txt"],
+    DS4M: ["edits_ds4m.txt"],
 }
 # Masks whose code is byte-identical to a build tested on hardware (only the marker byte differs).
 TESTED = {0: "stock", PADDLES: "7.1", PADDLES | RATE58: "7.13/7.15", PADDLES | RATE58 | RATE115: "7.17",
           PADDLES | RATE58 | RATE115 | STICKRAW: "mods 0xF (2026-11-22)",
           PADDLES | RATE58 | RATE115 | STICKRAW | STICKRAW2: "mods 0x1F (2026-11-22)",
           PADDLES | RATE58 | RATE115 | STICKRAW | STICKRAW2 | SHOTBACK: "7.93 (screenshot = Android Back, 2026-11-22)",
-          PADDLES | RATE58 | RATE115 | STICKRAW | STICKRAW2 | SHOTSHARE: "7.94 (screenshot = Share, 2026-11-22)"}
+          PADDLES | RATE58 | RATE115 | STICKRAW | STICKRAW2 | SHOTSHARE: "7.94 (screenshot = Share, 2026-11-22)",
+          STICKRAW | NOSNIFF | DS4START: "7.51544 (DS4 / iPhone, 2026-12-05, one controller)"}
 
 # Rates measured on Linux: stock ~27 reports/s, 7.13 ~58/s, 7.17 ~115/s. Battery cost not measured: faster = the BLE
 # radio wakes every 7.5 ms instead of every 18.75 ms, so it should cost battery.
@@ -132,6 +142,31 @@ FEATURES.append(("Bluetooth address (experimental, untested)", False, [
     (0, "Bluetooth address: stock", "a new address every time you pair (old pairings stop working: remove and pair again)", None),
     (FIXEDMAC, "Bluetooth address: fixed (EXPERIMENTAL, UNTESTED)", "keeps the same address when you pair again, so the phone's "
      "entry stays valid. Not tested on a controller; the controller may still accept only the device paired last", None),
+]))
+FEATURES.append(("Classic Bluetooth sniff, DS4 mode (experimental)", False, [
+    (0, "Classic sniff: stock", "DS4 mode (blue) and other classic modes accept the phone's sniff mode below 19.4 ms: "
+     "one input report per sniff interval", None),
+    (NOSNIFF, "Classic sniff: leave it (EXPERIMENTAL, tested on one controller)", "the controller leaves sniff mode "
+     "whenever the phone starts it (not in modes 3/9), so reports go out at every poll. Aimed at DS4 mode on an iPhone. "
+     "Tested on one controller (iPhone, Mac): works, felt faster; the host still starts sniff again. Uses more battery "
+     "in DS4 mode. No effect in Android mode (green)", None),
+    (NOSNIFF | NOSNIFF2, "Classic sniff: refuse it (EXPERIMENTAL, NO GAIN MEASURED)", "meant to keep DS4 mode out of "
+     "sniff for good. Measured on a Mac: the controller still accepts the host's 15 ms sniff and then stays in it, so "
+     "it is no better than stock (and 'leave it' no longer works). Kept for testing only", None),
+]))
+FEATURES.append(("Start mode and Home + X (experimental)", False, [
+    (0, "Start mode: stock", "Home alone reconnects the last phone in its mode; Home + B = DS4 (blue), Home + X = "
+     "mode 9", None),
+    (DS4START, "Start mode: DS4 (EXPERIMENTAL, tested on one controller)", "Home alone starts DS4 mode (blue) and "
+     "reconnects the phone paired in it; Home + X = DS4, Home + B = mode 9 (X and B swapped, at power-on and while on). "
+     "Home + A (Android, green) and Home + Y (Switch) unchanged. Tested on one controller: starts, pairs and reconnects "
+     "in DS4 mode on an iPhone", None),
+]))
+FEATURES.append(("M button, DS4 mode (experimental, untested)", False, [
+    (0, "M button: stock", "only for combos (turbo, swap, calibration); DS4 mode does not report it. '+' = Options, "
+     "'-' = Share, Capture = touchpad click", None),
+    (DS4M, "M button: touchpad click (EXPERIMENTAL, UNTESTED)", "in DS4 mode (blue) M also presses the touchpad, like "
+     "Capture; M combos press it too while M is held. Not tested on a controller", None),
 ]))
 SHOT_PRESETS = {3: (0, 0x46, "Print Screen"), 4: (0, 0x68, "F13")}  # level -> (modifiers, HID key, label)
 SHOT_CUSTOM = 5  # level index of "custom key"
@@ -237,7 +272,8 @@ def mask_from_report_map(report_map: bytes) -> tuple[int | None, str]:
     if not m:
         return None, "unknown (no hat descriptor found)"
     b = m.group(1)[0]
-    fixed = FIXEDMAC if m.group(2)[0] == 2 else 0  # hat physical max high byte 0x02 = fixed-address build
+    high = m.group(2)[0]  # hat physical max high byte: 0x02 = fixed-address build, other bits: HIGH_BITS
+    fixed = (FIXEDMAC if high & 0x03 == 2 else 0) | sum(bit for bit, h in HIGH_BITS if high & h)
     if b == MARKER_STOCK and not fixed:
         return None, f"GameSir stock {BASE} (or an early test build without a marker)"
     if b == MARKER_717 and not fixed:
@@ -405,8 +441,9 @@ def build_bytes(stock_enc: bytes, mask: int, marker: int | None, step=lambda nam
             raise ValueError("edits_kbshot.txt: key template not found")
         edits = fixed
     if marker is not None:
+        high = (0x02 if mask & FIXEDMAC else 0x01) | sum(h for bit, h in HIGH_BITS if mask & bit)
         edits = sorted(edits + [(MARKER_OFFSET, bytes([marker]))]
-                       + ([(MARKER_OFFSET + 1, b"\x02")] if mask & FIXEDMAC else []))
+                       + ([(MARKER_OFFSET + 1, bytes([high]))] if high != 0x01 else []))
     plain = g8fw.crypt(stock_enc)
     patched = g8fw.apply_edits(plain, edits)
     step("build")
@@ -429,7 +466,15 @@ def selftest() -> int:
         print(f"mods {mask:x} -> {ref}: {'identical' if same else 'DIFFERENT'}")
         ok &= same
     for mask in sorted({mask_of([a, b, c, d]) for a in range(2) for b in range(3) for c in range(3)
-                        for d in (0, 1, 2, 3)} - {0}) + [FIXEDMAC, FIXEDMAC | PADDLES | RATE58 | RATE115 | SHOTSHARE]:
+                        for d in (0, 1, 2, 3)} - {0}) + [FIXEDMAC, FIXEDMAC | PADDLES | RATE58 | RATE115 | SHOTSHARE,
+                                                       NOSNIFF, NOSNIFF | PADDLES | STICKRAW, NOSNIFF | FIXEDMAC,
+                                                       NOSNIFF | PADDLES | RATE58 | RATE115 | STICKRAW | STICKRAW2 | SHOTBACK,
+                                                       DS4START, DS4M, DS4START | DS4M, DS4START | DS4M | NOSNIFF | STICKRAW,
+                                                       DS4START | DS4M | NOSNIFF | FIXEDMAC | PADDLES | RATE58 | RATE115
+                                                       | STICKRAW | STICKRAW2 | SHOTKEY,
+                                                       NOSNIFF | NOSNIFF2, NOSNIFF | NOSNIFF2 | DS4START | STICKRAW,
+                                                       NOSNIFF | NOSNIFF2 | DS4START | DS4M | FIXEDMAC | PADDLES | RATE58
+                                                       | RATE115 | STICKRAW | STICKRAW2 | SHOTSHARE]:
         valid, _desc, back = describe_image(build_bytes(stock, mask, marker_of(mask)))
         print(f"mods {mask:x}: valid {valid}, marker reads back as {back}")
         ok &= valid and back == mask

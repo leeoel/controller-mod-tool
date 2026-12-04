@@ -1,0 +1,16 @@
+# EXPERIMENTAL: DS4 mode (blue) at power-on, and Home + X = DS4 (G8+ BT 2.20). Untested on hardware.
+# Gamepad mode = b[0x42E0]: 1 DS4, 3 Switch, 5 Android (green), 9 (X in stock), 10 G-Touch. 0x1E001F0(mode) selects it:
+# each mode has a pairing record at 0x6B00+5700+32*mode (flag b[0x6B00+1169+mode]); mode 0 = record 0 = the host that
+# connected last. Raw keys K = b[0x6B00+596..599]: K0 bit0 X, bit1 Y, bit2 A, bit3 B; K1 bit4 Home, bit5 Capture.
+# Power-on (h[0x6B00+294] = 3, two keys held, 0x1E13D48..0x1E1421C): Home/Capture + A -> 5, + B -> 1, + X -> 9,
+# + Y -> 3. Power-on with Home alone (0x1E140AC): 0x1E001F0(0) = reconnect the last host in its mode.
+# While on (0x1E145DA: Home/Capture + face button held ~2 s, table 0x1E14D14): X -> 9, A -> 5, B -> 1, Y -> 3,
+# Capture + '+' -> 10.
+# This swaps X and B in both tables (Home + X = DS4, Home + B = mode 9) and makes Home alone start DS4 mode:
+# 0x1E001F0(1) reconnects the host paired in DS4 mode, or pairs when there is none (as stock Home + B does).
+# Home + A (Android, green) is unchanged: use it to flash.
+13ed6:01   # 0x1E13ED4 power-on 'B' test: if ((r0 & 8) == 0) -> (r0 & 1): X now gives mode 1 (DS4)
+140b3:21   # 0x1E140B2 r0 = 0 -> r0 = 1: Home alone starts DS4 mode instead of the last host's mode
+140f1:18   # 0x1E140EE power-on 'X' test: bit 0 -> bit 3: B now gives mode 9
+14d1c:f7   # 0x1E14D1A while on, 'X' test: r1 & 0x01 -> r1 & 0x08: B now gives mode 9
+14d77:00   # 0x1E14D74 while on, 'B' test: bit 3 -> bit 0: X now gives mode 1 (DS4)
